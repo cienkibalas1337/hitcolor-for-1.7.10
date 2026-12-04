@@ -4,21 +4,23 @@ import net.minecraft.launchwrapper.IClassTransformer;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 
 import java.util.List;
 
 /**
- * W RendererLivingEntity.doRender(EntityLivingBase, DDDFF) podmienia kazde
- * GL11.glColor4f(FFFF) na HitColorHook.color4f(FFFF).
+ * W RendererLivingEntity podmienia kazde statyczne wywolanie glColor4f(FFFF)V
+ * (niezaleznie od wlasciciela: GL11, GLStateManager z Angelicy itp.) na
+ * HitColorHook.color4f(FFFF, String owner), a hook wola oryginalnego wlasciciela.
  */
 public class HitColorTransformer implements IClassTransformer {
 
     private static final String TARGET = "net.minecraft.client.renderer.entity.RendererLivingEntity";
-    private static final String DESC = "(Lnet/minecraft/entity/EntityLivingBase;DDDFF)V";
 
     @Override
     @SuppressWarnings("unchecked")
@@ -30,17 +32,16 @@ public class HitColorTransformer implements IClassTransformer {
 
         int replaced = 0;
         for (MethodNode m : (List<MethodNode>) cn.methods) {
-            if (!DESC.equals(m.desc)) continue;
-            if (!"doRender".equals(m.name) && !"func_76986_a".equals(m.name)) continue;
-
+            if (m.instructions == null) continue;
             for (AbstractInsnNode insn : m.instructions.toArray()) {
                 if (insn.getOpcode() != Opcodes.INVOKESTATIC) continue;
                 MethodInsnNode mi = (MethodInsnNode) insn;
-                if ("org/lwjgl/opengl/GL11".equals(mi.owner)
-                        && "glColor4f".equals(mi.name)
-                        && "(FFFF)V".equals(mi.desc)) {
+                if ("(FFFF)V".equals(mi.desc) && mi.name.toLowerCase().contains("glcolor4f")) {
+                    System.out.println("[HitColor] Podmiana w " + m.name + m.desc + " : " + mi.owner + "." + mi.name);
+                    m.instructions.insertBefore(mi, new LdcInsnNode(mi.owner + "." + mi.name));
                     mi.owner = "pl/hitcolor/core/HitColorHook";
                     mi.name = "color4f";
+                    mi.desc = "(FFFFLjava/lang/String;)V";
                     replaced++;
                 }
             }
